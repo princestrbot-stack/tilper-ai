@@ -82,6 +82,30 @@ function Builder() {
   const [workspace, setWorkspace] = useState<BuildSnapshot>(() => createBuildSnapshot("A modern SaaS dashboard", "Medium", []));
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishStatus, setPublishStatus] = useState<"idle" | "publishing" | "live">("idle");
+  const [publishedUrl, setPublishedUrl] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const startPublish = () => {
+    setPublishOpen(true);
+    if (publishStatus === "live") return;
+    setPublishStatus("publishing");
+    setTimeout(() => {
+      const slug = slugifyPrompt(messages.find((m) => m.role === "user")?.content ?? "tilper-app");
+      setPublishedUrl(`https://${slug}.tilper.app`);
+      setPublishStatus("live");
+    }, 1600);
+  };
+
+  const copyUrl = async () => {
+    if (!publishedUrl) return;
+    try {
+      await navigator.clipboard.writeText(publishedUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {}
+  };
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
