@@ -4,10 +4,14 @@ import {
   ArrowUp,
   Check,
   Code2,
+  Copy,
+  ExternalLink,
   Eye,
+  Globe,
   Loader2,
   Paperclip,
   Plus,
+  Rocket,
   Terminal,
   X,
   Zap,
@@ -78,6 +82,30 @@ function Builder() {
   const [workspace, setWorkspace] = useState<BuildSnapshot>(() => createBuildSnapshot("A modern SaaS dashboard", "Medium", []));
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishStatus, setPublishStatus] = useState<"idle" | "publishing" | "live">("idle");
+  const [publishedUrl, setPublishedUrl] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const startPublish = () => {
+    setPublishOpen(true);
+    if (publishStatus === "live") return;
+    setPublishStatus("publishing");
+    setTimeout(() => {
+      const slug = slugifyPrompt(messages.find((m) => m.role === "user")?.content ?? "tilper-app");
+      setPublishedUrl(`https://${slug}.tilper.app`);
+      setPublishStatus("live");
+    }, 1600);
+  };
+
+  const copyUrl = async () => {
+    if (!publishedUrl) return;
+    try {
+      await navigator.clipboard.writeText(publishedUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {}
+  };
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -171,8 +199,12 @@ function Builder() {
           </button>
         </div>
 
-        <button className="hidden rounded-md bg-gradient-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-glow md:block">
-          Deploy
+        <button
+          onClick={startPublish}
+          className="hidden items-center gap-1.5 rounded-md bg-gradient-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-glow md:inline-flex"
+        >
+          <Rocket className="h-3.5 w-3.5" />
+          Publish
         </button>
       </header>
 
@@ -333,9 +365,118 @@ function Builder() {
         </section>
       </div>
       </div>
+      {publishOpen && (
+        <PublishModal
+          status={publishStatus}
+          url={publishedUrl}
+          copied={copied}
+          onCopy={copyUrl}
+          onClose={() => setPublishOpen(false)}
+          onRepublish={() => {
+            setPublishStatus("publishing");
+            setTimeout(() => setPublishStatus("live"), 1400);
+          }}
+        />
+      )}
     </div>
   );
 }
+
+function PublishModal({
+  status, url, copied, onCopy, onClose, onRepublish,
+}: {
+  status: "idle" | "publishing" | "live";
+  url: string | null;
+  copied: boolean;
+  onCopy: () => void;
+  onClose: () => void;
+  onRepublish: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm">
+      <button aria-label="Close" className="absolute inset-0" onClick={onClose} />
+      <div className="relative w-full max-w-md overflow-hidden rounded-2xl border border-border bg-card shadow-elevated">
+        <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+          <div className="flex items-center gap-2">
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-gradient-primary shadow-glow">
+              <Rocket className="h-3.5 w-3.5 text-primary-foreground" />
+            </span>
+            <h2 className="text-sm font-semibold">Publish your app</h2>
+          </div>
+          <button onClick={onClose} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="space-y-4 p-5">
+          {status === "publishing" && (
+            <div className="flex flex-col items-center justify-center py-8 text-center">
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+              <p className="mt-4 text-sm font-medium">Shipping to the edge…</p>
+              <p className="mt-1 text-xs text-muted-foreground">SSL, CDN, and DNS propagating globally.</p>
+            </div>
+          )}
+          {status === "live" && url && (
+            <>
+              <div className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-primary">
+                <span className="h-1.5 w-1.5 animate-pulse-glow rounded-full bg-primary" />
+                Live · deployed in 1.6s
+              </div>
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2">
+                <Globe className="h-4 w-4 shrink-0 text-primary" />
+                <span className="flex-1 truncate font-mono text-xs">{url}</span>
+                <button onClick={onCopy} className="rounded p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground">
+                  {copied ? <Check className="h-3.5 w-3.5 text-primary" /> : <Copy className="h-3.5 w-3.5" />}
+                </button>
+                <a href={url} target="_blank" rel="noreferrer" className="rounded p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground">
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+              <div className="grid grid-cols-3 gap-2 pt-1">
+                {[
+                  ["Region", "Global"],
+                  ["SSL", "Auto"],
+                  ["CDN", "Edge"],
+                ].map(([k, v]) => (
+                  <div key={k} className="rounded-lg border border-border bg-background/50 px-2.5 py-2 text-center">
+                    <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{k}</div>
+                    <div className="mt-0.5 text-xs font-semibold">{v}</div>
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  onClick={onRepublish}
+                  className="flex-1 rounded-md border border-border bg-background px-3 py-2 text-xs font-medium transition hover:bg-muted"
+                >
+                  Republish
+                </button>
+                <button
+                  onClick={onClose}
+                  className="flex-1 rounded-md bg-gradient-primary px-3 py-2 text-xs font-semibold text-primary-foreground shadow-glow"
+                >
+                  Done
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function slugifyPrompt(text: string) {
+  const base = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 3)
+    .join("-");
+  const suffix = Math.random().toString(36).slice(2, 6);
+  return `${base || "tilper-app"}-${suffix}`;
+}
+
 
 function PowerSwitcher({
   value, onChange, open, setOpen,
