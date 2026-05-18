@@ -1,6 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState, useRef, useEffect } from "react";
-import { ArrowUp, Plus, Zap, Eye, Code2, Terminal, Check, Loader2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowUp,
+  Check,
+  Code2,
+  Eye,
+  FileText,
+  Loader2,
+  Paperclip,
+  Plus,
+  Terminal,
+  X,
+  Zap,
+} from "lucide-react";
 
 export const Route = createFileRoute("/builder")({
   head: () => ({
@@ -12,7 +24,31 @@ export const Route = createFileRoute("/builder")({
   component: Builder,
 });
 
-type Msg = { role: "user" | "assistant"; content: string; steps?: string[] };
+type Power = (typeof POWER_LEVELS)[number];
+
+type Attachment = {
+  id: string;
+  name: string;
+  sizeLabel: string;
+  typeLabel: string;
+};
+
+type BuildSnapshot = {
+  title: string;
+  summary: string;
+  stageLabel: string;
+  stages: string[];
+  logs: string[];
+  files: string[];
+  metrics: Array<{ label: string; value: string; trend: string }>;
+};
+
+type Msg = {
+  role: "user" | "assistant";
+  content: string;
+  steps?: string[];
+  attachments?: Attachment[];
+};
 
 const STARTERS = [
   "A SaaS dashboard with auth and Stripe billing",
@@ -22,14 +58,13 @@ const STARTERS = [
 ];
 
 const POWER_LEVELS = ["Very Low", "Low", "Medium", "High", "Very High"] as const;
-type Power = (typeof POWER_LEVELS)[number];
 
-const POWER_META: Record<Power, { desc: string; dots: number }> = {
-  "Very Low": { desc: "Fastest · drafts & tweaks", dots: 1 },
-  Low: { desc: "Quick edits", dots: 2 },
-  Medium: { desc: "Balanced — recommended", dots: 3 },
-  High: { desc: "Deeper reasoning", dots: 4 },
-  "Very High": { desc: "Maximum capability", dots: 5 },
+const POWER_META: Record<Power, { desc: string; dots: number; depth: string; stageCount: number }> = {
+  "Very Low": { desc: "Fastest · drafts & tweaks", dots: 1, depth: "one-pass draft", stageCount: 3 },
+  Low: { desc: "Quick edits", dots: 2, depth: "lean planning", stageCount: 4 },
+  Medium: { desc: "Balanced — recommended", dots: 3, depth: "product-ready planning", stageCount: 5 },
+  High: { desc: "Deeper reasoning", dots: 4, depth: "multi-pass reasoning", stageCount: 6 },
+  "Very High": { desc: "Maximum capability", dots: 5, depth: "full system design", stageCount: 7 },
 };
 
 function Builder() {
@@ -40,41 +75,81 @@ function Builder() {
   const [powerOpen, setPowerOpen] = useState(false);
   const [view, setView] = useState<"chat" | "workspace">("chat");
   const [tab, setTab] = useState<"preview" | "code" | "logs">("preview");
+  const [queuedFiles, setQueuedFiles] = useState<Attachment[]>([]);
+  const [workspace, setWorkspace] = useState<BuildSnapshot>(() => createBuildSnapshot("A modern SaaS dashboard", "Medium", []));
   const scrollRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, busy]);
 
+  const latestAssistant = useMemo(
+    () => [...messages].reverse().find((message) => message.role === "assistant"),
+    [messages],
+  );
+
   const send = (text: string) => {
     if (!text.trim() || busy) return;
-    setMessages((m) => [...m, { role: "user", content: text }]);
+    const prompt = text.trim();
+    const attachments = queuedFiles;
+    const nextWorkspace = createBuildSnapshot(prompt, power, attachments);
+
+    setMessages((m) => [...m, { role: "user", content: prompt, attachments }]);
     setInput("");
+    setQueuedFiles([]);
     setBusy(true);
-    const steps = [
-      "Analyzing requirements",
-      "Designing data schema",
-      "Scaffolding routes & components",
-      "Wiring backend & auth",
-      "Deploying preview",
-    ];
+    setWorkspace(nextWorkspace);
     setTimeout(() => {
       setMessages((m) => [
         ...m,
         {
           role: "assistant",
-          content: `Got it — I'll build that at **${power}** power. Breaking it into ${steps.length} stages; watch progress in the workspace.`,
-          steps,
+          content: createAssistantReply(prompt, power, attachments, nextWorkspace),
+          steps: nextWorkspace.stages,
         },
       ]);
       setBusy(false);
-    }, 900);
+      if (view === "chat") {
+        setTab("preview");
+      }
+    }, 700);
+  };
+
+  const handleFilesSelected = (fileList: FileList | null) => {
+    if (!fileList?.length) return;
+
+    const incoming = Array.from(fileList).map((file, index) => ({
+      id: `${file.name}-${file.lastModified}-${index}`,
+      name: file.name,
+      sizeLabel: formatFileSize(file.size),
+      typeLabel: formatFileType(file.type, file.name),
+    }));
+
+    setQueuedFiles((current) => {
+      const merged = [...current];
+      incoming.forEach((file) => {
+        if (!merged.some((item) => item.id === file.id)) {
+          merged.push(file);
+        }
+      });
+      return merged;
+    });
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const removeQueuedFile = (id: string) => {
+    setQueuedFiles((current) => current.filter((file) => file.id !== id));
   };
 
   const empty = messages.length === 0;
 
   return (
-    <div className="flex h-[100dvh] flex-col bg-background text-foreground">
+    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Header */}
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-background/80 px-3 backdrop-blur md:px-4">
         <Link to="/" className="flex items-center gap-2">
@@ -107,10 +182,10 @@ function Builder() {
         </button>
       </header>
 
-      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 overflow-hidden md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         {/* Chat column */}
-        <section className={`flex min-h-0 flex-col ${view === "chat" ? "flex" : "hidden"} md:flex`}>
-          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+        <section className={`min-h-0 overflow-hidden ${view === "chat" ? "flex" : "hidden"} flex-col md:flex`}>
+          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="mx-auto w-full max-w-2xl px-4 py-6">
               {empty ? (
                 <div className="flex min-h-[50vh] flex-col items-center justify-center text-center">
@@ -156,6 +231,13 @@ function Builder() {
               className="mx-auto w-full max-w-2xl"
             >
               <div className="relative rounded-2xl border border-border bg-card focus-within:border-primary/60 focus-within:shadow-glow">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => handleFilesSelected(e.target.files)}
+                />
                 <textarea
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
@@ -164,11 +246,38 @@ function Builder() {
                   }}
                   rows={1}
                   placeholder="Message Tilper…"
-                  className="block max-h-40 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-sm placeholder:text-muted-foreground focus:outline-none"
+                    className="block max-h-40 min-h-[60px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-sm placeholder:text-muted-foreground focus:outline-none"
                 />
+                  {queuedFiles.length > 0 && (
+                    <div className="flex flex-wrap gap-2 px-3 pb-2">
+                      {queuedFiles.map((file) => (
+                        <div
+                          key={file.id}
+                          className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-2.5 py-1 text-xs text-foreground"
+                        >
+                          <Paperclip className="h-3.5 w-3.5 text-primary" />
+                          <span>{file.name}</span>
+                          <span className="text-muted-foreground">{file.sizeLabel}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeQueuedFile(file.id)}
+                            className="rounded-full p-0.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                            aria-label={`Remove ${file.name}`}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 <div className="flex items-center justify-between gap-2 px-2 pb-2">
                   <div className="flex items-center gap-1">
-                    <button type="button" className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        aria-label="Attach files"
+                      >
                       <Plus className="h-4 w-4" />
                     </button>
                     <PowerSwitcher
@@ -196,7 +305,7 @@ function Builder() {
 
         {/* Workspace column */}
         <section
-          className={`min-h-0 flex-col border-border bg-gradient-to-br from-background to-card/40 md:flex md:border-l ${
+          className={`min-h-0 overflow-hidden flex-col border-border bg-gradient-to-br from-background to-card/40 md:flex md:border-l ${
             view === "workspace" ? "flex" : "hidden md:flex"
           }`}
         >
@@ -223,11 +332,12 @@ function Builder() {
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-auto p-4">
-            {tab === "preview" && <PreviewPane />}
-            {tab === "code" && <CodePane />}
-            {tab === "logs" && <LogsPane />}
+            {tab === "preview" && <PreviewPane workspace={workspace} />}
+            {tab === "code" && <CodePane workspace={workspace} />}
+            {tab === "logs" && <LogsPane workspace={workspace} />}
           </div>
         </section>
+      </div>
       </div>
     </div>
   );
@@ -300,8 +410,22 @@ function Message({ msg }: { msg: Msg }) {
   if (msg.role === "user") {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl bg-primary px-4 py-2.5 text-sm text-primary-foreground">
-          {msg.content}
+        <div className="max-w-[85%] space-y-2 rounded-2xl bg-primary px-4 py-2.5 text-sm text-primary-foreground">
+          <p>{msg.content}</p>
+          {msg.attachments && msg.attachments.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {msg.attachments.map((file) => (
+                <div
+                  key={file.id}
+                  className="inline-flex items-center gap-2 rounded-full border border-primary-foreground/20 bg-primary-foreground/10 px-2.5 py-1 text-[11px]"
+                >
+                  <Paperclip className="h-3 w-3" />
+                  <span>{file.name}</span>
+                  <span className="opacity-80">{file.sizeLabel}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -325,7 +449,7 @@ function Message({ msg }: { msg: Msg }) {
   );
 }
 
-function PreviewPane() {
+function PreviewPane({ workspace }: { workspace: BuildSnapshot }) {
   return (
     <div className="mx-auto max-w-3xl">
       <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
@@ -342,15 +466,33 @@ function PreviewPane() {
         <div className="grid gap-4 p-6">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className="h-1.5 w-1.5 animate-pulse-glow rounded-full bg-primary" />
-            Live preview waiting for first build…
+            {workspace.stageLabel}
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold">{workspace.title}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{workspace.summary}</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
-            {["Users", "Revenue", "Sessions"].map((k) => (
-              <div key={k} className="rounded-lg border border-border bg-background/60 p-4">
-                <div className="text-xs text-muted-foreground">{k}</div>
-                <div className="mt-1 h-6 w-20 animate-shimmer rounded bg-muted" />
+            {workspace.metrics.map((metric) => (
+              <div key={metric.label} className="rounded-lg border border-border bg-background/60 p-4">
+                <div className="text-xs text-muted-foreground">{metric.label}</div>
+                <div className="mt-1 text-2xl font-semibold tracking-tight">{metric.value}</div>
+                <div className="mt-1 text-xs text-primary">{metric.trend}</div>
               </div>
             ))}
+          </div>
+          <div className="rounded-lg border border-border bg-background/60 p-4">
+            <div className="text-xs text-muted-foreground">Execution plan</div>
+            <div className="mt-3 grid gap-2">
+              {workspace.stages.map((stage, index) => (
+                <div key={stage} className="flex items-center gap-2 text-sm">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/20 text-primary">
+                    <Check className="h-3 w-3" />
+                  </span>
+                  <span>{index + 1}. {stage}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -358,28 +500,30 @@ function PreviewPane() {
   );
 }
 
-function CodePane() {
+function CodePane({ workspace }: { workspace: BuildSnapshot }) {
   return (
     <pre className="overflow-auto rounded-lg border border-border bg-card/60 p-4 font-mono text-xs leading-relaxed">
-{`import { createFileRoute } from "@tanstack/react-router";
+{`${workspace.files.map((file) => `// ${file}`).join("\n")}
+
+import { createFileRoute } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/")({
   component: Home,
 });
 
 function Home() {
-  return <h1>Hello from Tilper</h1>;
+  return <h1>${workspace.title}</h1>;
 }`}
     </pre>
   );
 }
 
-function LogsPane() {
-  const lines = [
-    { t: "10:42:01", lvl: "info", msg: "Workspace booted in 312ms" },
-    { t: "10:42:03", lvl: "ok", msg: "Agent online" },
-    { t: "10:42:04", lvl: "info", msg: "Awaiting prompt…" },
-  ];
+function LogsPane({ workspace }: { workspace: BuildSnapshot }) {
+  const lines = workspace.logs.map((msg, index) => ({
+    t: `10:42:${String(index + 1).padStart(2, "0")}`,
+    lvl: index === workspace.logs.length - 1 ? "ok" : "info",
+    msg,
+  }));
   return (
     <div className="rounded-lg border border-border bg-card/60 p-4 font-mono text-xs">
       {lines.map((l, i) => (
@@ -391,4 +535,82 @@ function LogsPane() {
       ))}
     </div>
   );
+}
+
+function createAssistantReply(prompt: string, power: Power, attachments: Attachment[], workspace: BuildSnapshot) {
+  const attachmentLine = attachments.length
+    ? ` I pulled in ${attachments.length} attachment${attachments.length > 1 ? "s" : ""} (${attachments.map((file) => file.name).join(", ")}) so I can use them as source material.`
+    : "";
+
+  return `I mapped **${prompt}** into a ${POWER_META[power].depth} build run at **${power}** power.${attachmentLine} The workspace now has ${workspace.stages.length} active stages, generated files, and updated runtime logs instead of a generic placeholder response.`;
+}
+
+function createBuildSnapshot(prompt: string, power: Power, attachments: Attachment[]): BuildSnapshot {
+  const cleanedPrompt = prompt.replace(/[.?!]+$/g, "").trim() || "New app";
+  const attachmentNames = attachments.map((file) => file.name);
+  const meta = POWER_META[power];
+  const title = toTitleCase(cleanedPrompt.slice(0, 52));
+
+  const baseStages = [
+    "Map product requirements",
+    "Shape app information architecture",
+    "Generate UI routes and layout system",
+    "Wire interactive components",
+    "Assemble backend contracts",
+    "Verify preview behavior",
+    "Polish and harden output",
+  ].slice(0, meta.stageCount);
+
+  const files = [
+    "src/routes/index.tsx",
+    "src/components/AppShell.tsx",
+    "src/components/BuilderPanel.tsx",
+    "src/lib/app-config.ts",
+  ];
+
+  if (/auth|login|sign in|account/i.test(prompt)) files.push("src/lib/auth.ts");
+  if (/stripe|billing|payment/i.test(prompt)) files.push("src/lib/billing.ts");
+  if (/chat|message|assistant|ai/i.test(prompt)) files.push("src/routes/api/chat.ts");
+  if (attachmentNames.length) files.push(...attachmentNames.map((name) => `uploads/${name}`));
+
+  return {
+    title,
+    summary: `${meta.desc} applied to ${cleanedPrompt.toLowerCase()}${attachmentNames.length ? ` with ${attachmentNames.length} reference file${attachmentNames.length > 1 ? "s" : ""}` : ""}.`,
+    stageLabel: `${meta.stageCount} active stages · ${meta.depth}`,
+    stages: baseStages,
+    files,
+    logs: [
+      `Booted builder with ${power} power profile`,
+      `Parsed prompt: ${cleanedPrompt}`,
+      ...(attachmentNames.length ? [`Indexed attachments: ${attachmentNames.join(", ")}`] : []),
+      `Generated ${files.length} workspace artifacts`,
+      `Prepared preview plan with ${baseStages.length} execution steps`,
+    ],
+    metrics: [
+      { label: "Routes", value: String(Math.max(3, Math.ceil(cleanedPrompt.length / 10))), trend: `+${meta.stageCount}` },
+      { label: "Files", value: String(files.length), trend: `+${attachments.length}` },
+      { label: "Depth", value: String(meta.dots) + "/5", trend: power },
+    ],
+  };
+}
+
+function formatFileSize(size: number) {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatFileType(type: string, name: string) {
+  if (type) return type.split("/").pop()?.toUpperCase() ?? "FILE";
+  const extension = name.split(".").pop();
+  return extension ? extension.toUpperCase() : "FILE";
+}
+
+function toTitleCase(input: string) {
+  return input
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 6)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 }
