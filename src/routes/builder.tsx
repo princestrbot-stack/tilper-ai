@@ -199,8 +199,12 @@ function Builder() {
           </button>
         </div>
 
-        <button className="hidden rounded-md bg-gradient-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-glow md:block">
-          Deploy
+        <button
+          onClick={startPublish}
+          className="hidden items-center gap-1.5 rounded-md bg-gradient-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-glow md:inline-flex"
+        >
+          <Rocket className="h-3.5 w-3.5" />
+          Publish
         </button>
       </header>
 
