@@ -3,7 +3,10 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import {
   Sparkles, Zap, Code2, Database, Globe, Shield, GitBranch, Cpu,
-  Rocket, Layers, Bot, ArrowRight, Check, Play
+  Rocket, Layers, Bot, ArrowRight, Check, Play,
+  Lock, CreditCard, Mail, Image as ImageIcon, BarChart3, Users,
+  Webhook, Workflow, Bell, Search, FileCode, Smartphone, Languages,
+  Palette, TestTube, History, Cloud, Key
 } from "lucide-react";
 
 export const Route = createFileRoute("/")({
