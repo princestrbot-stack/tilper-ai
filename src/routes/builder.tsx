@@ -536,7 +536,7 @@ function createAssistantReply(prompt: string, power: Power, attachments: Attachm
     ? ` I pulled in ${attachments.length} attachment${attachments.length > 1 ? "s" : ""} (${attachments.map((file) => file.name).join(", ")}) so I can use them as source material.`
     : "";
 
-  return `I mapped **${prompt}** into a ${POWER_META[power].depth} build run at **${power}** power.${attachmentLine} The workspace now has ${workspace.stages.length} active stages, generated files, and updated runtime logs instead of a generic placeholder response.`;
+  return `I mapped “${prompt}” into a ${POWER_META[power].depth} build run at ${power} power.${attachmentLine} The workspace now has ${workspace.stages.length} active stages, generated files, and updated runtime logs instead of a generic placeholder response.`;
 }
 
 function createBuildSnapshot(prompt: string, power: Power, attachments: Attachment[]): BuildSnapshot {
